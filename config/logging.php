@@ -99,6 +99,14 @@ return [
         'emergency' => [
             'path' => storage_path('logs/laravel.log'),
         ],
+
+        // Canal dedicado para los logs de compras
+        'compras' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/compras.log'),
+            'level' => env('LOG_LEVEL', 'info'),
+            'days' => 30,
+        ],
     ],
 
 ];

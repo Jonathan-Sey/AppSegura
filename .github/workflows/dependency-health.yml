@@ -1,0 +1,136 @@
+name: Dependency Health
+
+on:
+  push:
+    branches: [ develop, main, master ]
+  pull_request:
+    branches: [ develop, main, master ]
+  workflow_dispatch:
+
+jobs:
+  audit:
+    name: Composer Audit (Vulnerabilities)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          coverage: none
+          tools: composer:v2
+
+      - name: Validate composer.json
+        run: composer validate --no-check-publish --no-interaction --strict
+
+      - name: Install dependencies
+        uses: ramsey/composer-install@v3
+        with:
+          dependency-versions: locked
+          composer-options: --no-ansi --no-interaction --prefer-dist --no-progress
+
+      - name: Run composer audit (JSON)
+        run: |
+          composer audit --locked --format=json > audit.json || true
+          php -r '
+            $d = json_decode(file_get_contents("audit.json"), true);
+            $advisories = $d["advisories"] ?? [];
+            $count = 0;
+            foreach ($advisories as $pkg => $items) { $count += count($items); }
+            if ($count > 0) {
+              echo "Found $count vulnerabilities\n";
+              foreach ($advisories as $pkg => $items) {
+                foreach ($items as $adv) {
+                  $id = $adv["advisoryId"] ?? ($adv["cve"] ?? "N/A");
+                  $title = $adv["title"] ?? "";
+                  $versions = $adv["affectedVersions"] ?? "";
+                  $link = $adv["link"] ?? "";
+                  echo "$pkg: $id - $title | affected: $versions | $link\n";
+                }
+              }
+              exit(1);
+            } else {
+              echo "No vulnerabilities found\n";
+            }
+          '
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: composer-audit-report
+          path: audit.json
+
+  outdated:
+    name: Composer Outdated (Monitoring)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies (locked)
+        uses: ramsey/composer-install@v3
+        with:
+          dependency-versions: locked
+          composer-options: --no-ansi --no-interaction --prefer-dist --no-progress
+
+      - name: Run composer outdated (direct)
+        run: |
+          composer outdated --direct --format=json > outdated.json || true
+          echo "Outdated direct dependencies:" && cat outdated.json || true
+
+      - name: Upload outdated report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: composer-outdated-report
+          path: outdated.json
+
+  npm-audit:
+    name: NPM Audit (Vulnerabilities)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci || npm install --no-audit --no-fund
+
+      - name: Run npm audit (JSON)
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e "
+            const fs=require('fs');
+            const d=JSON.parse(fs.readFileSync('npm-audit.json','utf8'));
+            const advisories=(d.vulnerabilities)||{};
+            let count=0; for(const k in advisories){ count += advisories[k].via? advisories[k].via.length : 1; }
+            if(count>0){
+              console.log(`Found ${count} npm vulnerabilities`);
+              process.exit(1);
+            } else {
+              console.log('No npm vulnerabilities found');
+            }
+          "
+
+      - name: Upload npm audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-report
+          path: npm-audit.json

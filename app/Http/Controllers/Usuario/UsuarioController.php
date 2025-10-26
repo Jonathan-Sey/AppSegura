@@ -21,7 +21,7 @@ class UsuarioController extends Controller
 
         $roles = Rol::where('estado', '!=', 0)->get();
         // Filtrar solo usuarios activos y cargar el rol relacionado con las columnas específicas
-        $usuarios = User::where('activo', true)->with('rol:id,nombre') // Solo cargar 'id' y 'nombre' de la tabla 'rol'
+        $usuarios = User::where('activo', true)->with('rol:id,nombre')
         ->get();
 
         // Pasar los usuarios y roles a la vista
@@ -100,8 +100,8 @@ class UsuarioController extends Controller
         }
     public function register(Request $request){
         $validator = Validator::make($request->all(), [
-            'nombre' => 'required|string|max:100',
-            'email' => 'required|string|email|max:100|unique:users',
+            'nombre' => 'required|string|max:25',
+            'email' => 'required|string|email|max:25|unique:users',
             'password' => 'required|string|min:6|max:12',
             'id_rol' => 'required|exists:rol,id',
         ]);

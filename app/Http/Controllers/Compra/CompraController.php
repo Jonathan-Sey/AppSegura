@@ -10,6 +10,7 @@ use App\Models\Proveedor;
 use Illuminate\Http\Request;
 use PhpParser\Node\Stmt\TryCatch;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Exception;
 
 class CompraController extends Controller
@@ -38,6 +39,10 @@ class CompraController extends Controller
         // $proveedores = Proveedor::whereNotIn('estado',[0,2])->get();
         $proveedores = Proveedor::activos()->get();
         $productos = Producto::activos()->get();
+        Log::channel('compras')->info('Datos cargados para crear compra', [
+            'proveedores' => $proveedores->count(),
+            'productos' => $productos->count(),
+        ]);
         return view('compra.create',compact('proveedores','productos'));
     }
 
@@ -74,6 +79,10 @@ class CompraController extends Controller
                 'total'=>$request->input('total'),
                 'estado' => 1,
             ]);
+            Log::channel('compras')->info('Compra creada (pendiente de commit)', [
+                'compra_id' => $compra->id,
+                'numero_compra' => $compra->numero_compra,
+            ]);
 
             // obtener los arrays de detalles
             $arrayProducto_id = $request->get('arrayIdProducto');
@@ -88,13 +97,27 @@ class CompraController extends Controller
                     'cantidad' => $arrayCantidad[$index],
                     'precio'=> $arrayprecio[$index]
                 ]);
+                Log::channel('compras')->info('Detalle de compra agregado', [
+                    'compra_id' => $compra->id,
+                    'producto_id' => $idPoducto,
+                    'cantidad' => $arrayCantidad[$index] ?? null,
+                    'precio' => $arrayprecio[$index] ?? null,
+                ]);
             }
 
             DB::commit();
+            Log::channel('compras')->info('Compra confirmada', [
+                'compra_id' => $compra->id,
+                'total' => $compra->total,
+            ]);
             return redirect()->route('compras.index')->with('success', 'Compra creado exitosamente');
         }catch(Exception $e){
             // cancelar transaccion
-            DB::reset();
+            DB::rollBack();
+            Log::channel('compras')->error('Error al crear compra', [
+                'message' => $e->getMessage(),
+                'trace' => app()->environment('local') ? $e->getTraceAsString() : null,
+            ]);
             return redirect()->route('compra.create')->with('error', 'Error al crear la compra: ' . $e->getMessage());
         }
     }
